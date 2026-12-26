@@ -1,0 +1,4 @@
+interface:
+  display_name: "格条提拉窗 CAD 制图"
+  short_description: "根据窗洞与木作参数计算包框和分格，绘制提拉窗立面、剖面及节点图"
+  default_prompt: "请用 $sash-window-cad 根据我的窗洞尺寸绘制格条提拉窗施工确认图，先核对窗扇位置和分格。"
