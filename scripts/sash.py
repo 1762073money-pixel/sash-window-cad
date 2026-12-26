@@ -4,12 +4,26 @@ import argparse
 import json
 import math
 import shutil
+from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
+def title_text(value, label):
+    value = value.strip()
+    if value and (not value.isprintable() or any(code in value for code in ("%%", "\\", "%<", ">%"))):
+        raise ValueError(f"{label}请用单行文字，避免 CAD 控制字符")
+    return value
+
+
 def parameters(a):
     w, h, t = a.width, a.height, a.wall
+    try:
+        day = date.today() if a.date is None else date.fromisoformat(a.date)
+    except ValueError as exc:
+        raise ValueError("日期须为有效的公历日期，格式为 YYYY-MM-DD") from exc
+    if a.date is not None and day.isoformat() != a.date:
+        raise ValueError("日期格式须为 YYYY-MM-DD")
     if not all(math.isfinite(v) and v > 0 for v in (w, h, t)) or (
         a.glass_mm is not None and not (0 < a.glass_mm < math.inf)
     ):
@@ -72,6 +86,9 @@ def parameters(a):
         "glass": a.glass,
         "glass_mm": a.glass_mm,
         "revision": a.revision,
+        "customer": title_text(a.customer, "客户名称"),
+        "shipping_address": title_text(a.shipping_address, "发货地址"),
+        "date": day.isoformat(),
     }
 
 
@@ -87,6 +104,9 @@ def main():
     p.add_argument("--glass", help="玻璃品种，不含厚度")
     p.add_argument("--glass-mm", type=float, help="实际玻璃厚度，出图时必填")
     p.add_argument("--revision", default="R0")
+    p.add_argument("--customer", default="", help="客户名称，未填时保留空栏")
+    p.add_argument("--shipping-address", "--address", default="", help="发货地址，未填时保留空栏")
+    p.add_argument("--date", help="图签日期 YYYY-MM-DD，默认为本机出图当天")
     p.add_argument("--out", type=Path, help="新输出目录，已有文件不会被替换")
     p.add_argument("--calc", action="store_true", help="仅输出尺寸 JSON")
     p.add_argument("--dwg", action="store_true", help="同时使用本机 AutoCAD 核心控制台生成并回读 DWG")
@@ -96,7 +116,9 @@ def main():
         spec = parameters(a)
     except ValueError as e:
         p.error(str(e))
-    print(json.dumps(spec, ensure_ascii=False, indent=2))
+    # Keep the local title block and parameter file complete without echoing personal details to logs.
+    summary = {k: v for k, v in spec.items() if k not in ("customer", "shipping_address")}
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
     if a.calc:
         return
     if not a.out or a.glass_mm is None or not all((v or "").strip() for v in [a.wood, a.glass, a.revision]):

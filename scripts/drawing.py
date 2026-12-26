@@ -14,6 +14,43 @@ from reportlab.pdfbase import pdfmetrics as fm
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 
+PROJECT_FIELDS = (
+    (111, 165, "客户名称", "customer"),
+    (165, 290, "发货地址", "shipping_address"),
+    (290, 326, "日期", "date"),
+)
+
+
+def title_rows(value, label, width, font, size):
+    """Fit a title-block cell without dropping any characters or splitting a door number."""
+    length = fm.stringWidth(value, font, 1)
+    if length * size <= width:
+        return [value], size
+    if length * 2.8 > 2 * width:
+        raise ValueError(f"{label}超过两行容量，请加宽图签后再出图")
+    options = []
+    numerals = "0123456789一二三四五六七八九十百千万零〇两"
+    for i in range(1, len(value)):
+        left, right = value[:i], value[i:]
+        if right[0].isspace() or right[0] in "，、。；）】,.)":
+            continue
+        a, b = left[-1], right[0]
+        if a.isascii() and b.isascii() and a.isalnum() and b.isalnum():
+            continue
+        if (a in numerals and b in numerals + "号室栋幢楼层座单") or (a == "单" and b == "元"):
+            continue
+        boundary = a.isspace() or a in "，、,省市区县镇乡村路街道巷弄号座栋幢园期厅苑组层门里"
+        left = left.rstrip()
+        used = max(fm.stringWidth(part, font, 1) for part in (left, right))
+        if used * 2.8 <= width:
+            options.append((used + (0 if boundary else 4), used, left, right))
+    if options:
+        _, used, left, right = min(options)
+        return [left, right], min(size, 3.6, width / used)
+    if length * 2.8 <= width:
+        return [value], width / length
+    raise ValueError(f"{label}无法完整排入两行，请调整图签宽度或换行位置")
+
 
 def num(x):
     return (
@@ -99,6 +136,7 @@ def generate(spec, work):
         "n": ("A07-索引及标题", 134, "156370", 0.30),
         "l": ("T01-图框", 7, "1A303B", 0.35),
         "u": ("T02-分隔线", 252, "7B8B90", 0.15),
+        "c": ("T03-客户资料", 7, "1A303B", 0.20),
         "v": ("VPORT-不打印", 8, "899DA3", 0.13),
     }
     for k, (n, aci, col, lw) in layers.items():
@@ -338,21 +376,33 @@ def generate(spec, work):
         start(p)
         box(7, 7, 406, 283, "l")
         line(7, 267, 413, 267, "l")
-        txt(14, 278.8, "格条提拉窗", 7.3, "t", "L", True)
-        line(58, 272, 58, 285, "u")
-        txt(64, 278.4, title, 5.05, "n", "L", True)
-        for xx in [244, 301, 357, 387]:
+        txt(13, 282.4, "格条提拉窗", 6.6, "t", "L", True)
+        line(53, 279.2, 53, 286, "u")
+        txt(59, 282.2, title, 4.65, "n", "L", True)
+        txt(13, 273.6, f"{rev}   /   {position}", 3.55, "n", "L", True)
+        txt(80, 273.6, "A3", 3.4, "i", "R", True)
+        txt(105, 273.6, "施工确认图", 3.35, "i", "R")
+        for xx in [111, 165, 290, 326, 369, 388]:
             line(xx, 267, xx, 290, "u")
+        for x, end, label, key in PROJECT_FIELDS:
+            txt(x + 4, 284.9, label, 3.05, "i")
+            value = spec[key]
+            if not value:
+                line(x + 4, 272, end - 4, 272, "u", lw=0.13)
+                continue
+            address = key == "shipping_address"
+            font = ("NUM" if address else "NB") if value.isascii() else ("CN" if address else "CB")
+            rows, size = title_rows(value, label, end - x - 8, font, 3.7 if address else 4.1)
+            for y, row in zip([275.0] if len(rows) == 1 else [277.9, 272.1], rows):
+                txt(x + 4, y, row, size, "t" if key == "date" else "c", font=font)
         for a, b, c in [
-            (250, "图纸状态", "施工确认图"),
-            (307, "洞口宽 × 高", f"{num(w)} × {num(h)}"),
-            (362, "单位", "mm"),
+            (330, "洞口宽 × 高", f"{num(w)} × {num(h)}"),
+            (373, "单位", "mm"),
             (392, "图号", f"W-0{p}"),
         ]:
-            txt(a, 282.8, b, 2.95, "i")
-            txt(a, 274.7, c, 4.35, "t" if a != 392 else "n", "L", True)
-        txt(136, 278.5, f"{rev}   /   {position}", 4.25, "n", "L", True)
-        txt(236, 278.5, "A3", 4.0, "i", "R", True)
+            txt(a, 284.9, b, 3.05, "i")
+            size = min(4.2, 35 / fm.stringWidth(c, "CB", 1)) if a == 330 else 4.2
+            txt(a, 275, c, size, "t" if a != 392 else "n", "L", True)
 
     # Plate 1, paper mm, geometry in model mm
     def handle(cx, cy, sc=S):

@@ -7,7 +7,26 @@ import subprocess
 from pathlib import Path
 
 import ezdxf
-from drawing import num
+from drawing import PROJECT_FIELDS, num
+
+
+def verify_headers(model, scale, spec):
+    for page in (1, 2):
+        fields = {key: [] for _, _, _, key in PROJECT_FIELDS}
+        for text in model.query("TEXT"):
+            point = text.get_placement()[1]
+            x = point.x / scale - (page - 1) * 450
+            y = point.y / scale
+            if not 267 < y < 290:
+                continue
+            for start, end, _, key in PROJECT_FIELDS:
+                if start < x < end:
+                    fields[key].append((y, text.dxf.text))
+        for _, _, label, key in PROJECT_FIELDS:
+            lines = [value for _, value in sorted(fields[key], reverse=True)]
+            values = {"".join(lines[1:]), " ".join(lines[1:])}
+            if not lines or lines[0] != label or spec[key] not in values:
+                raise ValueError(f"W-0{page} 图签的{label}缺失或与输入不符")
 
 
 def verify(path, expected, spec):
@@ -19,6 +38,7 @@ def verify(path, expected, spec):
     if not expected or len(dims) != len(expected):
         raise ValueError("标注数量改变")
     scale = expected[0][2]
+    verify_headers(m, scale, spec)
     for e, (page, value, ratio) in zip(dims, expected):
         vector = e.dxf.defpoint3 - e.dxf.defpoint2
         factor = e.get_dim_style().dxf.dimlfac
